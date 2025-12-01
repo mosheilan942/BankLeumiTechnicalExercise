@@ -1,88 +1,139 @@
 apiVersion: scaffolder.backstage.io/v1beta3
-# https://backstage.io/docs/features/software-catalog/descriptor-format#kind-template
 kind: Template
 metadata:
-  name: example-nodejs-template
-  title: Example Node.js Template
-  description: An example template for the scaffolder that creates a simple Node.js service
+  name: trigger-Jenkins-Job
+  title: Example of trigger a Jenkins Job
+  description: An example template for the scaffolder that trigger a Jenkins Job
 spec:
   owner: user:guest
   type: service
 
-  # These parameters are used to generate the input form in the frontend, and are
-  # used to gather input data for the execution of the template.
   parameters:
-    - title: Fill in some steps
+    - title: Image version/tag to deploy
       required:
-        - name
+        - version
       properties:
-        name:
-          title: Name
+        version:
+          title: Version
           type: string
-          description: Unique name of the component
+          description: Image version/tag to deploy
           ui:autofocus: true
           ui:options:
             rows: 5
+            
+    - title: Choose an environment
+      required:
+        - environment
+      properties:
+        environment:
+          title: Environment
+          description: Which environment do you want to deploy to?
+          type: string
+          ui:widget: radio
+          enum:
+            - prod
+            - staging
+            - dev
+          enumNames:
+            - prod
+            - staging
+            - dev
+
+
+  # These steps are executed in the scaffolder backend, using data that we gathered
+  # via the parameters above.
+  steps:
+    - id: jenkins-job-build
+      name: Jenkins Job Build
+      action: jenkins:job:build
+      input:
+        jobName: Test
+        jobParameters:
+          parameters:
+            version: ${{ parameters.version }}
+            environment: ${{ parameters.environment }}
+
+---
+
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: createRepository
+  title: Example of Create Repository via backstage Scaffolder
+  description: An example template for the scaffolder that Create a Repository
+spec:
+  owner: user:guest
+  type: service
+  parameters:
+
     - title: Choose a location
       required:
         - repoUrl
       properties:
         repoUrl:
           title: Repository Location
+          description: Repository host (GitHub, Bitbucket, or GitLab)
           type: string
           ui:field: RepoUrlPicker
           ui:options:
+            requestUserCredentials:
+              secretsKey: USER_OAUTH_TOKEN
+              additionalScopes:
+                github:
+                  - workflow:write 
+                gitlab:
+                  - workflow:write
+                bitbucket:
+                  - workflow:write
             allowedHosts:
               - github.com
+              - gitlab.com
+              - bitbucket.org
+            allowedOwners:
+              - mosheilan942
 
-  # These steps are executed in the scaffolder backend, using data that we gathered
-  # via the parameters above.
+    - title: Description
+      properties:
+        description:
+          title: Description of Repository
+          description: Description of the repository to create
+          type: string
+          ui:autofocus: true
+          ui:options:
+            rows: 10
+
   steps:
-    # Each step executes an action, in this case one templates files into the working directory.
-    - id: fetch-base
-      name: Fetch Base
+
+    - id: javascript-run
+      name: Create Readme via JavaScript Run
+      action: js:run
+      input:
+        title: ${{parameters.repoUrl}}
+
+    - id: fetch-skeleton
+      name: Fetch Skeleton
       action: fetch:template
       input:
         url: ./content
-        values:
-          name: ${{ parameters.name }}
+        token: ${{ parameters.USER_OAUTH_TOKEN }}
 
-    # This step publishes the contents of the working directory to GitHub.
-    # If you or your organization prefer another default branch name over 'main'
-    # you can change that here.
     - id: publish
       name: Publish
       action: publish:github
       input:
-        description: This is ${{ parameters.name }}
+        description: ${{ parameters.description }}
         repoUrl: ${{ parameters.repoUrl }}
-        defaultBranch: 'main'
+        repoVisibility: public 
+        token: ${{ parameters.USER_OAUTH_TOKEN }}
+        defaultBranch: main
 
-    # The final step is to register our new component in the catalog.
-    - id: register
-      name: Register
-      action: catalog:register
+
+    - id: enable-pages
+      name: Enable Pages
+      action: github:pages:enable
       input:
-        repoContentsUrl: ${{ steps['publish'].output.repoContentsUrl }}
-        catalogInfoPath: '/catalog-info.yaml'
-
-    # Let's notify the user that the template has completed using the Notification action
-    - id: notify
-      name: Notify
-      action: notification:send
-      input:
-        recipients: entity
-        entityRefs:
-          - user:default/guest
-        title: 'Template executed'
-        info: 'Your template has been executed'
-        severity: 'normal'
-
-  # Outputs are displayed to the user after a successful execution of the template.
-  output:
-    links:
-      - title: Repository
-        url: ${{ steps['publish'].output.remoteUrl }}
-      - title: Open in catalog
-        icon: catalog
-        entityRef: ${{ steps['register'].output.entityRef }}
+        repoUrl: ${{ parameters.repoUrl }}
+        buildType: 'workflow'
+        sourceBranch: main
+        sourcePath: '/'
+        token: ${{ parameters.USER_OAUTH_TOKEN }}
